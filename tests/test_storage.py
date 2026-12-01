@@ -1,6 +1,8 @@
 import wave
 from pathlib import Path
 
+import pytest
+
 from sax2sheet.core.storage import get_or_create_project, hash_file
 
 
@@ -87,3 +89,26 @@ def test_old_manifest_without_source_kind_defaults_to_audio(tmp_path, monkeypatc
     manifest = Manifest.from_json(old_json)
     assert manifest.source_kind == "audio"
     assert manifest.stages == {"ingested": True}
+
+
+@pytest.mark.parametrize("bad", ["..", r"..\..\x", "../x", "a/b", "", r"C:\x"])
+def test_names_that_escape_the_project_folder_are_refused(tmp_path, monkeypatch, bad):
+    from sax2sheet.config import settings
+    from sax2sheet.core.storage import InvalidName, Project, load_project
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+
+    with pytest.raises(InvalidName):
+        load_project(bad)
+    with pytest.raises(InvalidName):
+        Project("abc123").stem_wav(bad)
+
+
+def test_loading_an_unknown_project_creates_nothing(tmp_path, monkeypatch):
+    from sax2sheet.config import settings
+    from sax2sheet.core.storage import load_project
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+
+    assert load_project("nosuchproject") is None
+    assert not (settings.projects_dir / "nosuchproject").exists()

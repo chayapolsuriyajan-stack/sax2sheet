@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -73,13 +74,25 @@ class Manifest:
         return cls(**data)
 
 
+class InvalidName(ValueError):
+    """A project id or stem name that would escape its folder."""
+
+
+def _safe_name(name: str) -> str:
+    # ids and stem names come from request URLs; refuse separators and dots so
+    # they can't walk out of the projects directory.
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        raise InvalidName(f"invalid name: {name!r}")
+    return name
+
+
 class Project:
     """Handle to a single project folder. Does not itself run any pipeline
     stage -- other core modules read/write files through this handle.
     """
 
     def __init__(self, project_id: str):
-        self.id = project_id
+        self.id = _safe_name(project_id)
         self.dir = settings.projects_dir / project_id
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "stems").mkdir(exist_ok=True)
@@ -120,7 +133,7 @@ class Project:
         return self.dir / "score.json"
 
     def stem_wav(self, stem: str) -> Path:
-        return self.dir / "stems" / f"{stem}.wav"
+        return self.dir / "stems" / f"{_safe_name(stem)}.wav"
 
     @property
     def notes_raw_json(self) -> Path:
@@ -167,16 +180,17 @@ def get_or_create_project(
 
 
 def load_project(project_id: str) -> Project | None:
-    project = Project(project_id)
-    if not project.manifest_path.exists():
+    # check before constructing: Project() creates the folder it is given
+    manifest = settings.projects_dir / _safe_name(project_id) / "manifest.json"
+    if not manifest.exists():
         return None
-    return project
+    return Project(project_id)
 
 
 def list_projects() -> list[Manifest]:
     out = []
     for d in settings.projects_dir.iterdir():
-        if not d.is_dir():
+        if not d.is_dir() or not re.fullmatch(r"[A-Za-z0-9_-]+", d.name):
             continue
         p = Project(d.name)
         m = p.load_manifest()

@@ -3,11 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from sax2sheet.api.routes import edits, import_score, ingest, omr, projects, score, separate, transcribe
-from sax2sheet.core.storage import load_project
+from sax2sheet.core.storage import InvalidName, load_project
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 
@@ -21,6 +21,11 @@ app.include_router(transcribe.router)
 app.include_router(edits.router)
 app.include_router(score.router)
 app.include_router(separate.router)
+
+
+@app.exception_handler(InvalidName)
+def invalid_name(_request, exc: InvalidName):
+    return JSONResponse({"detail": str(exc)}, status_code=400)
 
 
 @app.get("/api/projects/{project_id}/audio")
